@@ -1,0 +1,6 @@
+apiVersion: v2
+name: sample-app
+description: A small stateless web service chart with probes, autoscaling, disruption budget and network policy
+type: application
+version: 0.1.0
+appVersion: "1.27"
