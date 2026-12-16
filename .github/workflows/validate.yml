@@ -1,0 +1,58 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.2
+
+      - name: Lint chart
+        run: helm lint charts/sample-app
+
+      - name: Render every environment
+        run: |
+          mkdir -p rendered
+          helm template sample-app charts/sample-app > rendered/default.yaml
+          helm template sample-app charts/sample-app \
+            -f environments/dev/values.yaml > rendered/dev.yaml
+          helm template sample-app charts/sample-app \
+            -f environments/prod/values.yaml > rendered/prod.yaml
+
+      - name: Check rendered manifests parse and carry kinds
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 - <<'PY'
+          import pathlib, sys, yaml
+          failed = False
+          for path in sorted(pathlib.Path("rendered").glob("*.yaml")):
+              docs = [d for d in yaml.safe_load_all(path.read_text()) if d]
+              kinds = [d.get("kind") for d in docs]
+              print(path, kinds)
+              if "Deployment" not in kinds or "Service" not in kinds:
+                  failed = True
+              if any(not d.get("apiVersion") for d in docs):
+                  failed = True
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Validate Argo CD applications parse
+        run: |
+          python3 - <<'PY'
+          import pathlib, yaml
+          for path in sorted(pathlib.Path("argocd").glob("*.yaml")):
+              doc = yaml.safe_load(path.read_text())
+              assert doc["kind"] == "Application", path
+              print(path, "ok")
+          PY
