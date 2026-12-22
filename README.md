@@ -16,6 +16,7 @@ charts/sample-app/        Helm chart: Deployment, Service, Ingress, HPA,
 environments/dev/         Dev values: small, autoscaling off
 environments/prod/        Prod values: autoscaling on, PDB minAvailable 2
 argocd/                   One Argo CD Application per environment
+tools/                    Cross-field values checks + tests
 docs/                     Rollout and rollback runbook
 .github/workflows/        Helm lint + render + manifest checks
 ```
@@ -39,6 +40,10 @@ than any amount of pipeline cleverness.
 ```bash
 helm lint charts/sample-app
 helm template sample-app charts/sample-app -f environments/prod/values.yaml
+
+# Cross-field values checks (PDB vs replica floor, requests vs limits, ...):
+python3 tools/validate_values.py
+python3 -m unittest tools/test_validate_values.py
 
 # Into a local cluster, if you have one:
 helm upgrade --install sample-app charts/sample-app \
@@ -71,6 +76,14 @@ forked this.
 - **Non-root, read-only root filesystem, all capabilities dropped, no service
   account token mounted.** Boring defaults, which is the point. The two
   emptyDir mounts are there because nginx still needs somewhere to write.
+- **Bad values fail in CI, not in the cluster.** `values.schema.json` makes
+  Helm reject typo'd keys, out-of-range ports and CPU targets, and unquoted
+  numeric image tags (`tag: 1.10` quietly becoming `1.1` is a classic) on
+  every lint/template. The rules a schema cannot express — a PDB
+  `minAvailable` that meets the replica floor and blocks every node drain,
+  HPA min above max, requests above limits, a floating `latest` tag — are
+  checked by `tools/validate_values.py` against each environment's merged
+  values, with tests.
 
 ## Rollbacks
 
